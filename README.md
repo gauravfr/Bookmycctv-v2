@@ -1,6 +1,18 @@
-# BookMyCCTV V2 backend
+# BookMyCCTV V2
 
-Production-oriented TypeScript/Express backend for CCTV accounts, devices, secure playback sessions, gateways, controls, security events, alert rules and notifications. Implemented through milestone 5; real hardware, Expo-device and AI-model verification remain pending.
+BookMyCCTV V2 is a workspace containing the Expo mobile application, TypeScript/Express API, edge and AI services, deployment configuration, and offline AI research assets.
+
+## Repository layout
+
+- `frontend/mobile` — Expo Router mobile application
+- `backend/api` — TypeScript/Express API
+- `backend/services/ai-worker` — production AI runtime and active models
+- `backend/services/edge-gateway` — edge gateway service
+- `research` — offline datasets, candidates, imports, and experiments; not part of production container contexts
+- `infrastructure` — Docker and deployment configuration
+- `packages` — shared workspace packages
+- `docs` — architecture, API, testing, deployment, and research documentation
+- `demo` — demonstration inputs and documentation
 
 ## Prerequisites and installation
 
@@ -19,6 +31,13 @@ Set `MONGODB_URI` in `.env`; never commit it. For Atlas, create a database user 
 ## Commands
 
 `npm run dev`, `build`, `start`, `test`, `lint`, `typecheck`, and `format` are available at the repository root. Production startup requires `npm run build` followed by `npm start`.
+
+Start the mobile application separately from its workspace:
+
+```powershell
+Set-Location frontend/mobile
+npm start
+```
 
 ## API
 

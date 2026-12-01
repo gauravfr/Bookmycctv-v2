@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/*",
+    "frontend/*",
+    "backend/api",
+    "backend/services/*",
     "packages/*"
   ],
   "engines": {

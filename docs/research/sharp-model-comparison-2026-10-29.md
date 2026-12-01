@@ -1,6 +1,6 @@
 # Sharp-object pretrained model comparison — 2026-10-29
 
-Production baseline was preserved. All candidates stayed under `services/ai-worker/research/candidates` and were evaluated through the existing checksum loader, `YoloOnnxDetector`, preprocessing, NMS and annotation workflow.
+Production baseline was preserved. All candidates stayed under `research/candidates` and were evaluated through the existing checksum loader, `YoloOnnxDetector`, preprocessing, NMS and annotation workflow.
 
 ## Consistent evaluation media
 

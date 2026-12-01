@@ -1,0 +1,11 @@
+{
+  "modelId": "ultralytics-yolo26s-coco",
+  "version": "source-646f8bc3-export-opset17-640",
+  "file": "yolo26s.onnx",
+  "sha256": "1e453305cbdcb561cd0848c793a4d2fbbf9477cdef949ca32baf0fbfda6a134a",
+  "labelsFrom": "coco.json",
+  "inputSize": 640,
+  "outputFormat": "yolo_end2end",
+  "sourceWeights": "yolo26s.pt",
+  "sourceWeightsSha256": "646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b"
+}

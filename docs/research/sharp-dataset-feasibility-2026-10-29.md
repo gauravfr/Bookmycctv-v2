@@ -6,7 +6,7 @@ The limited preparation phase is complete. A small reproducible pilot proves tha
 
 ## Reproducible pilot evidence
 
-Location: `services/ai-worker/research/datasets/sharp-pilot-v1/pilot-ccby-v1`
+Location: `research/datasets/sharp-pilot-v1/pilot-ccby-v1`
 
 | Item | Exact result |
 |---|---:|

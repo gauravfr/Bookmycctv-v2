@@ -1,4 +1,3 @@
-@'
 **/node_modules/
 **/dist/
 **/coverage/
@@ -23,8 +22,25 @@
 
 /demo/output/
 /demo/assets/*.mp4
-/services/ai-worker/research/datasets/
-/services/ai-worker/research/experiments/
-/services/ai-worker/research/candidates/
+/research/datasets/
+/research/experiments/
+/research/candidates/
 *.onnx
-'@ | Set-Content .gitignore -Encoding utf8
+*.pt
+/research/imports/
+
+# Additional security exclusions
+**/google-services.json
+**/GoogleService-Info.plist
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.apk
+*.aab
+*.zip
+*.bak
+
+# Local backup and package archives
+*.tgz
+*.backup.json
