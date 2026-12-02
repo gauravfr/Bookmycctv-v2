@@ -32,7 +32,7 @@ import { useAppState } from '@/store/app-store';
 import { EXPO_GO_PUSH_MESSAGE, isExpoGo, pushNotifications } from '@/services/push-notifications';
 import { ApiClientError } from '@/services/api-client';
 import { spacing, typography } from '@/theme/tokens';
-import type { Camera, CameraPermission, SecurityEvent } from '@/types/domain';
+import type { Camera, CameraPermission, DeviceUpdate, SecurityEvent } from '@/types/domain';
 import * as Preview from './screens';
 import {
   buildDeviceRegistrationPayload,
@@ -996,6 +996,32 @@ export function DeviceDetailScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const device = useAsyncResource(() => api.device(id), [id]);
     const cameras = useAsyncResource(() => api.deviceCameras(id), [id]);
+    const [deleting, setDeleting] = useState(false);
+    const confirmDelete = () =>
+      Alert.alert(
+        'Delete device?',
+        'This removes its cameras from active client access and stops active streams. Historical audit and security records are retained.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete device',
+            style: 'destructive',
+            onPress: () => {
+              setDeleting(true);
+              void api
+                .deleteDevice(id)
+                .then(() => {
+                  message('Device deleted', 'Associated active camera access and streams were removed.');
+                  router.replace('/installer/devices');
+                })
+                .catch((reason) =>
+                  message('Delete failed', reason instanceof Error ? reason.message : 'Request failed.'),
+                )
+                .finally(() => setDeleting(false));
+            },
+          },
+        ],
+      );
     return (
       <AppScreen>
         <Remote state={device}>
@@ -1020,6 +1046,19 @@ export function DeviceDetailScreen() {
                 variant="secondary"
                 onPress={() => router.push({ pathname: '/installer/discovery', params: { id } })}
               />
+              <AppButton
+                label="Edit device"
+                variant="secondary"
+                onPress={() =>
+                  router.push({ pathname: '/installer/devices/edit', params: { id } })
+                }
+              />
+              <AppButton
+                label={deleting ? 'Deleting…' : 'Delete device'}
+                variant="danger"
+                disabled={deleting}
+                onPress={confirmDelete}
+              />
             </>
           )}
         </Remote>
@@ -1030,6 +1069,117 @@ export function DeviceDetailScreen() {
       </AppScreen>
     );
   }
+}
+export function DeviceEditScreen() {
+  const { preview, colors } = useAppState();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const state = useAsyncResource(() => api.device(id), [id]);
+  const [draft, setDraft] = useState<DeviceRegistrationDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const item = state.data;
+    if (!item || draft) return;
+    setDraft({
+      displayName: item.displayName,
+      brand: item.brand,
+      deviceType: item.deviceType,
+      connectionMethod: item.connectionMethod,
+      configurationMode: item.configurationMode,
+      authenticationRequired: item.authenticationRequired,
+      hostname: item.hostname ?? '',
+      rtspUrl: item.rtspUrl ?? '',
+      gatewayId: '', username: '', password: '',
+      rtspPort: String(item.ports.rtsp), httpPort: String(item.ports.http),
+      onvifPort: String(item.ports.onvif),
+    });
+  }, [state.data, draft]);
+  if (preview)
+    return <ErrorState title="Unavailable in preview" message="Device editing requires a backend session." />;
+  if (!draft) return <Remote state={state}>{() => <LoadingState />}</Remote>;
+  const set = <K extends keyof DeviceRegistrationDraft>(key: K, value: DeviceRegistrationDraft[K]) =>
+    setDraft((current) => (current ? { ...current, [key]: value } : current));
+  const payload = (): DeviceUpdate => ({
+    displayName: draft.displayName.trim(), configurationMode: draft.configurationMode,
+    authenticationRequired: draft.configurationMode === 'HOST' ? true : draft.authenticationRequired,
+    ...(draft.configurationMode === 'HOST'
+      ? { hostname: draft.hostname.trim(), rtspPort: Number(draft.rtspPort), httpPort: Number(draft.httpPort), onvifPort: Number(draft.onvifPort) }
+      : { rtspUrl: draft.rtspUrl.trim() }),
+    ...(draft.username || draft.password ? { username: draft.username, password: draft.password } : {}),
+  });
+  const validate = () => {
+    if (Boolean(draft.username) !== Boolean(draft.password)) {
+      setError('Enter both the new username and new password, or leave both blank.');
+      return false;
+    }
+    const preserveCredentials =
+      (draft.configurationMode === 'HOST' || draft.authenticationRequired) &&
+      state.data?.credentialsConfigured;
+    const checked = validateDeviceRegistration({
+      ...draft,
+      username: draft.username || (preserveCredentials ? 'configured' : ''),
+      password: draft.password || (preserveCredentials ? 'configured' : ''),
+    });
+    if (Object.keys(checked).length) {
+      setError(Object.values(checked)[0] ?? 'Review the device details.');
+      return false;
+    }
+    return true;
+  };
+  const save = async (testAfter: boolean) => {
+    if (!validate()) return;
+    testAfter ? setTesting(true) : setSaving(true);
+    setError(null);
+    try {
+      await api.updateDevice(id, payload());
+      if (testAfter) {
+        await api.testConnection(id);
+        message('Connection successful', 'Updated device details were saved and verified.');
+      } else message('Device updated', 'Camera assignments were preserved.');
+      router.replace({ pathname: '/installer/devices/detail', params: { id } });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to update the device.');
+    } finally { setSaving(false); setTesting(false); }
+  };
+  return (
+    <AppScreen>
+      <AppHeader eyebrow={draft.brand} title="Edit device" subtitle="Leave credentials blank to keep the existing encrypted credentials." />
+      <FormSection title="Device details">
+        <AppTextField label="Device name" value={draft.displayName} onChangeText={(v) => set('displayName', v)} />
+        <View style={s.chips}>
+          {(['HOST', 'DIRECT_RTSP'] as const).map((mode) => (
+            <Pressable key={mode} onPress={() => set('configurationMode', mode)} style={{ padding: 12, borderRadius: 20, backgroundColor: draft.configurationMode === mode ? colors.primary : colors.surfaceRaised }}>
+              <Text style={{ color: draft.configurationMode === mode ? '#fff' : colors.text }}>{mode.replaceAll('_', ' ')}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {draft.configurationMode === 'HOST' ? (
+          <>
+            <AppTextField label="Hostname or IP" value={draft.hostname} onChangeText={(v) => set('hostname', v)} />
+            <AppTextField label="RTSP port" value={draft.rtspPort} keyboardType="number-pad" onChangeText={(v) => set('rtspPort', v)} />
+            <AppTextField label="HTTP port" value={draft.httpPort} keyboardType="number-pad" onChangeText={(v) => set('httpPort', v)} />
+            <AppTextField label="ONVIF port" value={draft.onvifPort} keyboardType="number-pad" onChangeText={(v) => set('onvifPort', v)} />
+          </>
+        ) : (
+          <>
+            <AppTextField label="Complete RTSP URL" value={draft.rtspUrl} keyboardType="url" onChangeText={(v) => set('rtspUrl', v)} />
+            <AppButton label={draft.authenticationRequired ? 'Protected RTSP' : 'Open RTSP'} variant="secondary" onPress={() => set('authenticationRequired', !draft.authenticationRequired)} />
+          </>
+        )}
+        {(draft.configurationMode === 'HOST' || draft.authenticationRequired) ? (
+          <>
+            <AppTextField label="New username (optional)" value={draft.username} onChangeText={(v) => set('username', v)} />
+            <PasswordField label="New password (optional)" value={draft.password} onChangeText={(v) => set('password', v)} />
+          </>
+        ) : null}
+        <Text style={[s.meta, { color: colors.textMuted }]}>RTSP media transport remains UDP only.</Text>
+      </FormSection>
+      {error ? <ErrorState title="Update failed" message={error} /> : null}
+      <AppButton label={saving ? 'Saving…' : 'Save changes'} disabled={saving || testing} onPress={() => void save(false)} />
+      <AppButton label={testing ? 'Testing…' : 'Save and test connection'} variant="secondary" disabled={saving || testing} onPress={() => void save(true)} />
+    </AppScreen>
+  );
 }
 export function ConnectionTestScreen() {
   const { preview, colors } = useAppState();

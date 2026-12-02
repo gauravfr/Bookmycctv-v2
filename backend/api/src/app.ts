@@ -51,6 +51,7 @@ import {
 } from './modules/detectors/detector.routes.js';
 import { JobRunner } from './modules/jobs/job-runner.service.js';
 import { CameraHealthMonitorService } from './modules/devices/camera-health-monitor.service.js';
+import { structuredRateLimitHandler } from './middleware/rate-limit-handler.js';
 
 export const createApp = ({
   config,
@@ -83,6 +84,7 @@ export const createApp = ({
       limit: config.API_RATE_LIMIT_MAX,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
+      handler: structuredRateLimitHandler,
       skip: (req) => req.path.endsWith('/health') || req.path.endsWith('/ready'),
     }),
   );
@@ -92,18 +94,23 @@ export const createApp = ({
   const tokens = new TokenService(config);
   const auth = new AuthService(config, passwords, tokens, audit);
   const credentialCrypto = new CredentialCryptoService(config);
+  const mediaGateway = new MediaMtxGateway(config);
   const deviceService = new DeviceService(
     config,
     credentialCrypto,
     new NetworkPolicyService(config.deviceAllowedCidrs),
     new ConnectorRegistry(),
     audit,
+    undefined,
+    undefined,
+    mediaGateway,
   );
   const authLimiter = rateLimit({
     windowMs: config.AUTH_RATE_LIMIT_WINDOW_MS,
     limit: config.AUTH_RATE_LIMIT_MAX,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    handler: structuredRateLimitHandler,
   });
   app.use('/api/v1/auth', authLimiter, createAuthRouter(auth, tokens));
   app.use('/api/v1/platform', authenticate(tokens), createPlatformRouter(passwords, auth, audit));
@@ -133,15 +140,15 @@ export const createApp = ({
     authenticate(tokens),
     createSecurityEventRouter(audit, config),
   );
-  app.use('/api/v1', authenticate(tokens), createNotificationRouter(notificationService, audit));
   const streamService = new StreamService(
     config,
     cameraAccess,
     credentialCrypto,
-    new MediaMtxGateway(config),
+    mediaGateway,
   );
-  app.use('/api/v1', authenticate(tokens), createStreamRouter(streamService));
   app.use('/api/v1/media', createMediaAuthRouter(streamService));
+  app.use('/api/v1', authenticate(tokens), createNotificationRouter(notificationService, audit));
+  app.use('/api/v1', authenticate(tokens), createStreamRouter(streamService));
   app.use('/api/v1/devices', authenticate(tokens), createDeviceMetadataRouter());
   app.use('/api/v1/cameras', authenticate(tokens), createCameraRouter());
   app.use(

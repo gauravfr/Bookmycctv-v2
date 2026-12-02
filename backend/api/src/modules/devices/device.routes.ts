@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Types } from 'mongoose';
 import { rateLimit } from 'express-rate-limit';
+import { structuredRateLimitHandler } from '../../middleware/rate-limit-handler.js';
 import { requirePasswordChanged, requireRole } from '../../middleware/auth.js';
 import type { AppConfig } from '../../config/env.js';
 import { asyncHandler, objectId, routeParam } from '../../utils/http.js';
@@ -18,6 +19,7 @@ export const createDeviceAdminRouter = (devices: DeviceService, config: AppConfi
     limit: config.DEVICE_OPERATION_RATE_LIMIT_MAX,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    handler: structuredRateLimitHandler,
   });
   router.post(
     '/devices',

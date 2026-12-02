@@ -94,6 +94,10 @@ export interface Device {
   brand: DeviceBrand;
   deviceType: DeviceType;
   connectionMethod: ConnectionMethod;
+  configurationMode: 'HOST' | 'DIRECT_RTSP';
+  authenticationRequired: boolean;
+  rtspUrl?: string;
+  credentialsConfigured?: boolean;
   hostname?: string;
   ports: { rtsp: number; http: number; onvif: number; vendor: number | null };
   streamTransport: 'UDP';
@@ -177,3 +181,6 @@ export interface DeviceRegistration {
   tlsEnabled: boolean;
   tlsVerify: boolean;
 }
+export type DeviceUpdate = Partial<
+  Omit<DeviceRegistration, 'brand' | 'deviceType' | 'connectionMethod' | 'streamTransport'>
+>;

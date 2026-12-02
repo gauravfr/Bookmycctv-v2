@@ -7,6 +7,7 @@ services:
       MONGODB_URI: mongodb://mongodb:27017/bookmycctv_v2
       MEDIA_GATEWAY_ENABLED: 'true'
       MEDIA_GATEWAY_API_URL: http://mediamtx:9997
+      TRUST_PROXY: '1'
     depends_on:
       mongodb:
         condition: service_healthy

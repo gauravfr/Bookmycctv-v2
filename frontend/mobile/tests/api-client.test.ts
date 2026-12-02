@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, configureApiAuth } from '../src/services/api-client';
 import type { ApiClientError } from '../src/services/api-client';
+import { api } from '../src/services/bookmycctv-api';
 const ok = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data, meta: { requestId: 'req-1' } }), {
     status: 200,
@@ -53,5 +54,22 @@ describe('mobile API client', () => {
       code: 'CAMERA_CAPABILITY_UNAVAILABLE',
       message: 'camera:view is unavailable',
     });
+  });
+  it('sends device updates and deletions to organization-protected admin routes', async () => {
+    configureApiAuth({
+      accessToken: () => 'installer-token',
+      refresh: async () => null,
+      unauthorized: async () => undefined,
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ device: { id: 'd1', displayName: 'Updated' } }))
+      .mockResolvedValueOnce(ok({ message: 'Device deleted' }));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.updateDevice('d1', { displayName: 'Updated' });
+    await api.deleteDevice('d1');
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/api/v1/admin/devices/d1');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'PATCH' });
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'DELETE' });
   });
 });

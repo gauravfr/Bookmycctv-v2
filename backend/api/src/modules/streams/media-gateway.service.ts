@@ -49,7 +49,7 @@ export class MediaMtxGateway implements MediaGateway {
       source,
       sourceOnDemand: false,
       sourceOnDemandStartTimeout: `${this.config.STREAM_START_TIMEOUT_MS}ms`,
-      rtspTransport: 'udp',
+      rtspTransport: 'tcp',
     };
     await this.request(`/v3/config/paths/${existingBody ? 'patch' : 'add'}/${encodeURIComponent(path)}`, {
       method: existingBody ? 'PATCH' : 'POST',

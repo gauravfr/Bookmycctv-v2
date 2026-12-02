@@ -9,6 +9,7 @@ import type {
   DeviceType,
   ConnectionMethod,
   DeviceRegistration,
+  DeviceUpdate,
   NotificationPreference,
   Organization,
   Pagination,
@@ -138,6 +139,15 @@ export const api = {
   registerDevice: async (input: DeviceRegistration) =>
     (await apiRequest<{ device: Device }>('/api/v1/admin/devices', { method: 'POST', body: input }))
       .device,
+  updateDevice: async (id: string, input: DeviceUpdate) =>
+    (
+      await apiRequest<{ device: Device }>(`/api/v1/admin/devices/${id}`, {
+        method: 'PATCH',
+        body: input,
+      })
+    ).device,
+  deleteDevice: (id: string) =>
+    apiRequest<{ message: string }>(`/api/v1/admin/devices/${id}`, { method: 'DELETE' }),
   deviceOptions: () =>
     apiRequest<{
       brands: DeviceBrand[];

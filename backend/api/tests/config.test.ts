@@ -15,6 +15,10 @@ describe('environment configuration', () => {
       PORT: 3000,
       corsOrigins: ['https://app.example.com'],
       TRUST_PROXY: 0,
+      API_RATE_LIMIT_WINDOW_MS: 300000,
+      API_RATE_LIMIT_MAX: 100,
+      AUTH_RATE_LIMIT_WINDOW_MS: 60000,
+      AUTH_RATE_LIMIT_MAX: 10,
     });
   });
   it('rejects missing MongoDB configuration', () => {

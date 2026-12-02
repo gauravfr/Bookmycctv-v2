@@ -3,6 +3,7 @@ import type { AppConfig } from '../../config/env.js';
 import { ApiError } from '../../utils/api-error.js';
 import type { AuditService } from '../alerts/audit.service.js';
 import { CameraModel } from '../cameras/camera.model.js';
+import { CameraAssignmentModel } from '../assignments/camera-assignment.model.js';
 import type { ConnectorInput, ConnectionResult } from '../device-connectors/connector.types.js';
 import type { ConnectorRegistry } from '../device-connectors/vendor-connectors.js';
 import { RtspProbeService } from '../device-connectors/rtsp-probe.service.js';
@@ -10,6 +11,8 @@ import { VendorCloudProviderRegistry } from '../device-connectors/vendor-cloud-p
 import type { CredentialCryptoService } from './credential-crypto.service.js';
 import { DeviceModel, safeDevice, type DeviceRecord } from './device.model.js';
 import type { NetworkPolicyService } from './network-policy.service.js';
+import { StreamSessionModel } from '../streams/stream-session.model.js';
+import type { MediaGateway } from '../streams/media-gateway.service.js';
 
 export const directRtspCapabilities = (verifiedAt = new Date()) => ({
   liveVideo: { state: 'SUPPORTED' as const, source: 'RTSP_DESCRIBE', verifiedAt },
@@ -30,6 +33,7 @@ export class DeviceService {
     private readonly audit: AuditService,
     private readonly rtsp = new RtspProbeService(),
     private readonly cloudProviders = new VendorCloudProviderRegistry(),
+    private readonly media?: MediaGateway,
   ) {}
   private filter(organizationId: Types.ObjectId, id?: Types.ObjectId) {
     return { ...(id ? { _id: id } : {}), organizationId, deletedAt: { $exists: false } };
@@ -113,7 +117,15 @@ export class DeviceService {
     return device;
   }
   public async get(organizationId: Types.ObjectId, id: Types.ObjectId) {
-    return safeDevice(await this.getDocument(organizationId, id));
+    const device = await this.getDocument(organizationId, id, true);
+    return {
+      ...safeDevice(device),
+      rtspUrl:
+        device.configurationMode === 'DIRECT_RTSP' && device.rtspUrlEncrypted
+          ? this.crypto.decrypt(device.rtspUrlEncrypted)
+          : undefined,
+      credentialsConfigured: Boolean(device.usernameEncrypted && device.passwordEncrypted),
+    };
   }
   public async update(
     organizationId: Types.ObjectId,
@@ -121,19 +133,89 @@ export class DeviceService {
     id: Types.ObjectId,
     body: Record<string, unknown>,
   ) {
-    if (body.hostname) await this.network.assertAllowed(String(body.hostname));
-    const updates = { ...body };
-    if (body.username) {
-      updates.usernameEncrypted = this.crypto.encrypt(String(body.username));
-      delete updates.username;
+    const current = await this.getDocument(organizationId, id, true);
+    const mode = (body.configurationMode ?? current.configurationMode ?? 'HOST') as
+      | 'HOST'
+      | 'DIRECT_RTSP';
+    const authenticationRequired =
+      mode === 'HOST' ? true : (body.authenticationRequired ?? current.authenticationRequired ?? true);
+    const username = body.username === undefined ? undefined : String(body.username);
+    const password = body.password === undefined ? undefined : String(body.password);
+    if ((username === undefined) !== (password === undefined))
+      throw new ApiError(422, 'DEVICE_CREDENTIALS_INCOMPLETE', 'Username and password must be updated together');
+    if (username !== undefined && password !== undefined && (!username || !password))
+      throw new ApiError(422, 'DEVICE_CREDENTIALS_INCOMPLETE', 'Username and password cannot be empty');
+    const updates: Record<string, unknown> = {
+      ...body,
+      configurationMode: mode,
+      authenticationRequired,
+      connectionState: 'UNKNOWN',
+    };
+    const unset: Record<string, 1> = {
+      lastConnectionErrorCategory: 1,
+      lastSuccessfulConnectionAt: 1,
+    };
+    delete updates.username;
+    delete updates.password;
+    delete updates.rtspUrl;
+    if (mode === 'HOST') {
+      const hostname = String(body.hostname ?? current.hostname ?? '').trim();
+      if (!hostname) throw new ApiError(422, 'HOSTNAME_REQUIRED', 'Hostname or IP address is required');
+      await this.network.assertAllowed(hostname);
+      updates.hostname = hostname;
+      unset.rtspUrlEncrypted = 1;
+      if (!current.usernameEncrypted && username === undefined)
+        throw new ApiError(422, 'DEVICE_CREDENTIALS_REQUIRED', 'Device credentials are required');
+    } else {
+      delete updates.hostname;
+      const rawUrl = String(
+        body.rtspUrl ??
+          (current.rtspUrlEncrypted ? this.crypto.decrypt(current.rtspUrlEncrypted) : ''),
+      );
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        throw new ApiError(422, 'RTSP_URL_INVALID', 'Enter a complete RTSP URL');
+      }
+      if (parsed.protocol !== 'rtsp:' || !parsed.hostname)
+        throw new ApiError(422, 'RTSP_URL_INVALID', 'Enter a complete rtsp:// URL');
+      await this.network.assertAllowed(parsed.hostname);
+      let embeddedUsername: string;
+      let embeddedPassword: string;
+      try {
+        embeddedUsername = decodeURIComponent(parsed.username);
+        embeddedPassword = decodeURIComponent(parsed.password);
+      } catch {
+        throw new ApiError(422, 'RTSP_URL_INVALID', 'RTSP URL credentials are not valid URL encoding');
+      }
+      if ((embeddedUsername || embeddedPassword) && (username !== undefined || password !== undefined))
+        throw new ApiError(422, 'RTSP_CREDENTIALS_DUPLICATED', 'Use URL credentials or credential fields, not both');
+      if (authenticationRequired && !embeddedUsername && !current.usernameEncrypted && username === undefined)
+        throw new ApiError(422, 'DEVICE_CREDENTIALS_REQUIRED', 'RTSP credentials are required');
+      if (!authenticationRequired && (embeddedUsername || embeddedPassword || username || password))
+        throw new ApiError(422, 'OPEN_RTSP_CREDENTIALS_FORBIDDEN', 'Open RTSP must not include credentials');
+      if (embeddedUsername || embeddedPassword) {
+        if (!embeddedUsername || !embeddedPassword)
+          throw new ApiError(422, 'DEVICE_CREDENTIALS_INCOMPLETE', 'Embedded RTSP credentials are incomplete');
+        updates.usernameEncrypted = this.crypto.encrypt(embeddedUsername);
+        updates.passwordEncrypted = this.crypto.encrypt(embeddedPassword);
+      }
+      parsed.username = '';
+      parsed.password = '';
+      updates.rtspUrlEncrypted = this.crypto.encrypt(parsed.toString());
+      unset.hostname = 1;
     }
-    if (body.password) {
-      updates.passwordEncrypted = this.crypto.encrypt(String(body.password));
-      delete updates.password;
+    if (username !== undefined && password !== undefined) {
+      updates.usernameEncrypted = this.crypto.encrypt(username);
+      updates.passwordEncrypted = this.crypto.encrypt(password);
+    } else if (!authenticationRequired) {
+      unset.usernameEncrypted = 1;
+      unset.passwordEncrypted = 1;
     }
     const device = await DeviceModel.findOneAndUpdate(
       this.filter(organizationId, id),
-      { $set: updates },
+      { $set: updates, $unset: unset },
       { new: true, runValidators: true },
     );
     if (!device) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'Device not found');
@@ -151,6 +233,13 @@ export class DeviceService {
   }
   public async remove(organizationId: Types.ObjectId, actorId: Types.ObjectId, id: Types.ObjectId) {
     const now = new Date();
+    const cameraIds = await CameraModel.find({ organizationId, deviceId: id })
+      .distinct('_id');
+    const sessions = await StreamSessionModel.find({
+      organizationId,
+      cameraId: { $in: cameraIds },
+      status: { $in: ['PROVISIONING', 'READY'] },
+    }).select('mediaPath');
     const device = await DeviceModel.findOneAndUpdate(
       this.filter(organizationId, id),
       { deletedAt: now, connectionState: 'OFFLINE' },
@@ -159,14 +248,26 @@ export class DeviceService {
     if (!device) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'Device not found');
     await CameraModel.updateMany(
       { organizationId, deviceId: id, deletedAt: { $exists: false } },
-      { deletedAt: now, status: 'OFFLINE' },
+      { deletedAt: now, status: 'OFFLINE', mediaStatus: 'OFFLINE' },
     );
+    await CameraAssignmentModel.deleteMany({ organizationId, cameraId: { $in: cameraIds } });
+    await StreamSessionModel.updateMany(
+      { organizationId, cameraId: { $in: cameraIds }, status: { $in: ['PROVISIONING', 'READY'] } },
+      { status: 'REVOKED', revokedAt: now },
+    );
+    if (this.media)
+      await Promise.all(
+        [...new Set(sessions.map((session) => session.mediaPath))].map((path) =>
+          this.media!.remove(path).catch(() => undefined),
+        ),
+      );
     await this.audit.record({
       actorId,
       action: 'DEVICE_DELETED',
       targetType: 'Device',
       targetId: device.id,
       organizationId,
+      metadata: { camerasDeleted: cameraIds.length, sessionsRevoked: sessions.length },
     });
   }
   private async connectorInput(

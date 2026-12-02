@@ -17,7 +17,7 @@ export const environmentSchema = z.object({
     .string()
     .regex(/^\d+(b|kb|mb)$/i)
     .default('100kb'),
-  API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900000),
+  API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(300000),
   API_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(100),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   ACCESS_TOKEN_SECRET: z.string().min(32),
@@ -25,7 +25,7 @@ export const environmentSchema = z.object({
   ACCESS_TOKEN_AUDIENCE: z.string().min(1).default('bookmycctv-mobile'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
-  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900000),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
   ARGON2_MEMORY_COST: z.coerce.number().int().min(19456).default(19456),
   ARGON2_TIME_COST: z.coerce.number().int().min(2).default(2),

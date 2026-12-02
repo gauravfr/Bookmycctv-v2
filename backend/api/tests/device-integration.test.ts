@@ -9,6 +9,7 @@ import { CredentialCryptoService } from '../src/modules/devices/credential-crypt
 import { safeDevice } from '../src/modules/devices/device.model.js';
 import {
   deviceRegistrationSchema,
+  deviceUpdateSchema,
   fieldDefinitions,
 } from '../src/modules/devices/device.schemas.js';
 import {
@@ -112,6 +113,20 @@ describe('device integration security and connectors', () => {
       }),
     ).toThrow();
     expect(() => deviceRegistrationSchema.parse({ ...parsed, streamTransport: 'TCP' })).toThrow();
+  });
+  it('accepts validated editable device fields without allowing immutable ownership fields', () => {
+    expect(
+      deviceUpdateSchema.parse({
+        displayName: 'Updated recorder',
+        configurationMode: 'DIRECT_RTSP',
+        authenticationRequired: true,
+        rtspUrl: 'rtsp://camera.example.test/live',
+        username: 'admin',
+        password: 'new-secret',
+      }),
+    ).toMatchObject({ displayName: 'Updated recorder', configurationMode: 'DIRECT_RTSP' });
+    expect(() => deviceUpdateSchema.parse({ connectionMethod: 'VENDOR_CLOUD' })).toThrow();
+    expect(() => deviceUpdateSchema.parse({ organizationId: new Types.ObjectId() })).toThrow();
   });
   it('accepts open generic RTSP without credential fields', () => {
     const parsed = deviceRegistrationSchema.parse({
