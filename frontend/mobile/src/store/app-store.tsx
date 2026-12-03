@@ -11,6 +11,7 @@ import { authSession } from '@/services/auth-session';
 import { ApiClientError } from '@/services/api-client';
 import { pushNotifications } from '@/services/push-notifications';
 import { api } from '@/services/bookmycctv-api';
+import { streamSessions } from '@/services/streaming';
 import type { User, UserRole } from '@/types/domain';
 import { dark, light, type ThemeColors } from '@/theme/tokens';
 type ThemePreference = 'system' | 'dark' | 'light';
@@ -43,6 +44,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     let active = true;
     authSession.onLost(async () => {
       if (active) {
+        await streamSessions.stopAll();
         setUser(null);
         setRole(null);
         setPreview(false);
@@ -97,6 +99,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   };
   const signOut = async () => {
     await pushNotifications.revoke().catch(() => undefined);
+    await streamSessions.stopAll();
     await authSession.logout();
     setUser(null);
     setRole(null);
@@ -104,6 +107,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setSessionStatus('guest');
   };
   const changePassword = async (current: string, next: string) => {
+    await streamSessions.stopAll();
     await authSession.changePassword(current, next);
     setUser(null);
     setRole(null);

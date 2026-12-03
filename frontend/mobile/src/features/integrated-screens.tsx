@@ -1064,7 +1064,14 @@ export function DeviceDetailScreen() {
         </Remote>
         <SectionHeader title="Discovered cameras" />
         <Remote state={cameras} empty={cameras.data?.length === 0}>
-          {(items) => <CameraGrid cameras={items} onPress={() => undefined} />}
+          {(items) => (
+            <CameraGrid
+              cameras={items}
+              onPress={(camera) =>
+                router.push({ pathname: '/installer/devices/camera' as never, params: { id: camera.id } })
+              }
+            />
+          )}
         </Remote>
       </AppScreen>
     );
@@ -1426,39 +1433,26 @@ function CameraActions({ camera }: { camera: Camera }) {
     <Surface>
       <SectionHeader title="Camera controls" />
       <View style={s.chips}>
-        <AppButton
-          label={busy ? 'Working…' : 'Request snapshot'}
-          disabled={busy || !snapshotSupported}
-          onPress={() =>
-            void run(() => api.snapshot(camera.id), 'Authenticated snapshot received successfully.')
-          }
-        />
-        <AppButton
-          label="Pan left"
-          variant="secondary"
-          disabled={busy || !ptzSupported}
-          onPress={() =>
-            void run(
-              () => api.ptzMove(camera.id, { x: -0.35, y: 0, zoom: 0, durationMs: 350 }),
-              'PTZ command acknowledged and stopped.',
-            )
-          }
-        />
-        <AppButton
-          label="Pan right"
-          variant="secondary"
-          disabled={busy || !ptzSupported}
-          onPress={() =>
-            void run(
-              () => api.ptzMove(camera.id, { x: 0.35, y: 0, zoom: 0, durationMs: 350 }),
-              'PTZ command acknowledged and stopped.',
-            )
-          }
-        />
+        {snapshotSupported ? (
+          <AppButton
+            label={busy ? 'Working…' : 'Request snapshot'}
+            disabled={busy}
+            onPress={() =>
+              void run(() => api.snapshot(camera.id), 'Authenticated snapshot received successfully.')
+            }
+          />
+        ) : null}
+        {ptzSupported ? (
+          <>
+            <AppButton label="Pan left" variant="secondary" disabled={busy} onPress={() => void run(() => api.ptzMove(camera.id, { x: -0.35, y: 0, zoom: 0, durationMs: 350 }), 'PTZ command acknowledged and stopped.')} />
+            <AppButton label="Pan right" variant="secondary" disabled={busy} onPress={() => void run(() => api.ptzMove(camera.id, { x: 0.35, y: 0, zoom: 0, durationMs: 350 }), 'PTZ command acknowledged and stopped.')} />
+          </>
+        ) : null}
       </View>
       <Text style={[s.meta, { color: colors.textMuted }]}>
-        {result ??
-          'Controls are enabled only for verified capabilities. Audio/talkback remains unavailable.'}
+        {result ?? (snapshotSupported || ptzSupported
+          ? 'Only controls verified by the camera are available.'
+          : 'This camera has no verified remote controls.')}
       </Text>
     </Surface>
   );
@@ -1478,9 +1472,19 @@ export function CameraDetailScreen() {
               <AppHeader
                 eyebrow={`Channel ${camera.channelId}`}
                 title={camera.displayName}
-                subtitle="Expiring server-authorized HLS playback"
+                subtitle="Secure authenticated live monitoring"
+                action={<IconButton icon="arrow-back" label="Back" onPress={() => router.back()} />}
               />
               <SecureCameraPlayer camera={camera} />
+              <Surface>
+                <SectionHeader title="Live stream" />
+                <View style={s.metrics}>
+                  <MetricCard label="Protocol" value="HLS" icon="globe-outline" />
+                  <MetricCard label="RTSP transport" value="TCP" icon="git-network-outline" />
+                  <MetricCard label="Codec" value={camera.profiles[0]?.codec ?? 'Unavailable'} icon="videocam-outline" />
+                  <MetricCard label="Audio" value={camera.capabilities.audioInput?.state === 'SUPPORTED' ? 'Available' : 'Unavailable'} icon="volume-high-outline" />
+                </View>
+              </Surface>
               <CameraActions camera={camera} />
               <CameraInformationPanel camera={camera} />
             </>

@@ -29,7 +29,7 @@ export const createAuthRouter = (auth: AuthService, tokens: TokenService): Route
     '/logout',
     asyncHandler(async (req, res) => {
       const body = logoutSchema.parse(req.body);
-      await auth.logout(body.refreshToken);
+      await auth.logout(body.refreshToken, req.authUser!._id);
       if (body.pushTokenId)
         await PushTokenModel.updateOne(
           { _id: objectId(body.pushTokenId, 'pushTokenId'), userId: req.authUser!._id },

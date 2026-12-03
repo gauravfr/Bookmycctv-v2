@@ -7,6 +7,8 @@ import { OrganizationModel } from '../organizations/organization.model.js';
 import { UserModel, safeUser, type UserDocument } from '../users/user.model.js';
 import type { PasswordService } from './password.service.js';
 import { RefreshSessionModel } from './refresh-session.model.js';
+import { StreamSessionModel } from '../streams/stream-session.model.js';
+import type { MediaGateway } from '../streams/media-gateway.service.js';
 import type { TokenService } from './token.service.js';
 
 const invalidCredentials = () =>
@@ -18,6 +20,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
+    private readonly media?: MediaGateway,
   ) {}
 
   private async ensureActive(user: UserDocument): Promise<void> {
@@ -112,19 +115,44 @@ export class AuthService {
     return result;
   }
 
-  public async logout(rawToken: string): Promise<void> {
+  private async revokeStreams(userId: Types.ObjectId): Promise<void> {
+    const sessions = await StreamSessionModel.find({
+      userId,
+      status: { $in: ['PROVISIONING', 'READY'] },
+      revokedAt: { $exists: false },
+    }).select('mediaPath');
+    if (!sessions.length) return;
+    const now = new Date();
+    await StreamSessionModel.updateMany(
+      { userId, status: { $in: ['PROVISIONING', 'READY'] }, revokedAt: { $exists: false } },
+      { status: 'REVOKED', revokedAt: now },
+    );
+    if (!this.media) return;
+    for (const path of new Set(sessions.map((session) => session.mediaPath))) {
+      const active = await StreamSessionModel.exists({
+        mediaPath: path,
+        status: 'READY',
+        expiresAt: { $gt: now },
+        revokedAt: { $exists: false },
+      });
+      if (!active) await this.media.remove(path).catch(() => undefined);
+    }
+  }
+  public async logout(rawToken: string, userId?: Types.ObjectId): Promise<void> {
     const sessionId = rawToken.split('.')[0];
     if (sessionId && Types.ObjectId.isValid(sessionId))
       await RefreshSessionModel.updateOne(
         { _id: sessionId, revokedAt: { $exists: false } },
         { revokedAt: new Date() },
       );
+    if (userId) await this.revokeStreams(userId);
   }
   public async revokeAll(userId: Types.ObjectId): Promise<void> {
     await RefreshSessionModel.updateMany(
       { userId, revokedAt: { $exists: false } },
       { revokedAt: new Date() },
     );
+    await this.revokeStreams(userId);
   }
   public async changePassword(user: UserDocument, current: string, next: string): Promise<void> {
     const withHash = await UserModel.findById(user._id).select('+passwordHash');

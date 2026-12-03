@@ -23,7 +23,7 @@ describe('streaming security primitives', () => {
     );
     expect(gateway.playback('camera-safe', 'HLS')).not.toContain('?');
   });
-  it('starts an immediate UDP source and waits for received media bytes', async () => {
+  it('preserves the working TCP source transport and waits for received media bytes', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response('missing', { status: 404 }))
@@ -43,7 +43,7 @@ describe('streaming security primitives', () => {
     const provision = fetchMock.mock.calls[1]![1] as RequestInit;
     expect(JSON.parse(String(provision.body))).toMatchObject({
       sourceOnDemand: false,
-      rtspTransport: 'udp',
+      rtspTransport: 'tcp',
     });
   });
   it('uses current MediaMTX readiness and traffic fields', async () => {

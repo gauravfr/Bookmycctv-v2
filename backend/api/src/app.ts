@@ -92,9 +92,9 @@ export const createApp = ({
   const audit = new AuditService();
   const passwords = new PasswordService(config);
   const tokens = new TokenService(config);
-  const auth = new AuthService(config, passwords, tokens, audit);
   const credentialCrypto = new CredentialCryptoService(config);
   const mediaGateway = new MediaMtxGateway(config);
+  const auth = new AuthService(config, passwords, tokens, audit, mediaGateway);
   const deviceService = new DeviceService(
     config,
     credentialCrypto,
