@@ -1462,6 +1462,7 @@ export function CameraDetailScreen() {
   if (preview) return <Preview.CameraDetailScreen />;
   return <Real />;
   function Real() {
+    const { colors } = useAppState();
     const { id } = useLocalSearchParams<{ id: string }>();
     const state = useAsyncResource(() => api.camera(id), [id]);
     return (
@@ -1469,22 +1470,146 @@ export function CameraDetailScreen() {
         <Remote state={state}>
           {(camera) => (
             <>
-              <AppHeader
-                eyebrow={`Channel ${camera.channelId}`}
-                title={camera.displayName}
-                subtitle="Secure authenticated live monitoring"
-                action={<IconButton icon="arrow-back" label="Back" onPress={() => router.back()} />}
-              />
+             
+<View
+  style={{
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+    paddingVertical: 4,
+  }}
+>
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel="Go back"
+    onPress={() => router.back()}
+    style={{
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}
+  >
+    <Ionicons
+      name="arrow-back"
+      size={22}
+      color={colors.text}
+    />
+  </Pressable>
+
+  <View
+    style={{
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
+    }}
+  >
+    <Text
+      numberOfLines={1}
+      ellipsizeMode="tail"
+      style={{
+        color: colors.text,
+        fontSize: 20,
+        fontWeight: '700',
+      }}
+    >
+      {camera.displayName}
+    </Text>
+
+    <Text
+      style={{
+        color: colors.textMuted,
+        fontSize: 12,
+      }}
+    >
+      Live camera monitoring
+    </Text>
+  </View>
+</View>
+
               <SecureCameraPlayer camera={camera} />
               <Surface>
-                <SectionHeader title="Live stream" />
-                <View style={s.metrics}>
-                  <MetricCard label="Protocol" value="HLS" icon="globe-outline" />
-                  <MetricCard label="RTSP transport" value="TCP" icon="git-network-outline" />
-                  <MetricCard label="Codec" value={camera.profiles[0]?.codec ?? 'Unavailable'} icon="videocam-outline" />
-                  <MetricCard label="Audio" value={camera.capabilities.audioInput?.state === 'SUPPORTED' ? 'Available' : 'Unavailable'} icon="volume-high-outline" />
-                </View>
-              </Surface>
+  <Text
+    style={{
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '700',
+      marginBottom: 8,
+    }}
+  >
+    Stream information
+  </Text>
+
+  {[
+    {
+      label: 'Protocol',
+      value: 'HLS',
+      icon: 'globe-outline',
+    },
+    {
+      label: 'RTSP transport',
+      value: 'TCP',
+      icon: 'git-network-outline',
+    },
+    {
+      label: 'Codec',
+      value: camera.profiles[0]?.codec ?? 'Unavailable',
+      icon: 'videocam-outline',
+    },
+    {
+      label: 'Audio',
+      value:
+        camera.capabilities.audioInput?.state === 'SUPPORTED'
+          ? 'Available'
+          : 'Unavailable',
+      icon: 'volume-high-outline',
+    },
+  ].map((item, index) => (
+    <View
+      key={item.label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 11,
+        gap: 10,
+        borderTopWidth: index === 0 ? 0 : 1,
+        borderTopColor: colors.border,
+      }}
+    >
+      <Ionicons
+        name={item.icon as keyof typeof Ionicons.glyphMap}
+        size={18}
+        color={colors.primary}
+      />
+
+      <Text
+        style={{
+          color: colors.textMuted,
+          fontSize: 13,
+          flex: 1,
+        }}
+      >
+        {item.label}
+      </Text>
+
+      <Text
+        style={{
+          color: colors.text,
+          fontSize: 13,
+          fontWeight: '600',
+          flex: 1,
+          textAlign: 'right',
+        }}
+      >
+        {item.value}
+      </Text>
+    </View>
+  ))}
+</Surface>
               <CameraActions camera={camera} />
               <CameraInformationPanel camera={camera} />
             </>
