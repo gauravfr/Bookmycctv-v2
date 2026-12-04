@@ -27,6 +27,11 @@ const schema = new Schema<CameraAssignmentRecord>(
   },
   { timestamps: { createdAt: false, updatedAt: true }, versionKey: false },
 );
-schema.index({ organizationId: 1, clientId: 1, cameraId: 1 }, { unique: true });
+schema.index(
+  { organizationId: 1, cameraId: 1 },
+  { unique: true },
+);
+
+schema.index({ organizationId: 1, clientId: 1, cameraId: 1 });
 schema.index({ clientId: 1, cameraId: 1 });
 export const CameraAssignmentModel = model<CameraAssignmentRecord>('CameraAssignment', schema);

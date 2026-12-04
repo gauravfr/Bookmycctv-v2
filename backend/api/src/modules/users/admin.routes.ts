@@ -42,25 +42,67 @@ const permissionsBody = z
   .strict();
 const generatedPassword = () => `BmC!${randomBytes(12).toString('base64url')}9aA`;
 
-export const upsertCameraAssignment = (input: {
+
+export const upsertCameraAssignment = async (input: {
   organizationId: Types.ObjectId;
   clientId: Types.ObjectId;
   cameraId: Types.ObjectId;
   permissions: (typeof cameraPermissions)[number][];
   assignedBy: Types.ObjectId;
-}) =>
-  CameraAssignmentModel.findOneAndUpdate(
-    {
-      organizationId: input.organizationId,
-      clientId: input.clientId,
-      cameraId: input.cameraId,
-    },
-    {
-      $set: { permissions: input.permissions, assignedBy: input.assignedBy },
-      $setOnInsert: { assignedAt: new Date() },
-    },
-    { new: true, upsert: true, runValidators: true },
-  );
+}) => {
+  const conflictingAssignment = await CameraAssignmentModel.exists({
+    organizationId: input.organizationId,
+    cameraId: input.cameraId,
+    clientId: { $ne: input.clientId },
+  });
+
+  if (conflictingAssignment) {
+    throw new ApiError(
+      409,
+      'CAMERA_ALREADY_ASSIGNED',
+      'This camera is already assigned to another client. Unassign it before assigning it to a different client.',
+    );
+  }
+
+  try {
+    return await CameraAssignmentModel.findOneAndUpdate(
+      {
+        organizationId: input.organizationId,
+        clientId: input.clientId,
+        cameraId: input.cameraId,
+      },
+      {
+        $set: {
+          permissions: input.permissions,
+          assignedBy: input.assignedBy,
+        },
+        $setOnInsert: {
+          assignedAt: new Date(),
+        },
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+      },
+    );
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 11000
+    ) {
+      throw new ApiError(
+        409,
+        'CAMERA_ALREADY_ASSIGNED',
+        'Camera assignment conflict. Refresh the camera list and try again.',
+      );
+    }
+
+    throw error;
+  }
+};
 
 export const createAdminRouter = (
   passwords: PasswordService,
@@ -197,7 +239,10 @@ export const createAdminRouter = (
       const body = assignmentBody.parse(req.body);
       const clientId = objectId(routeParam(req, 'clientId'), 'clientId');
       const cameraId = objectId(body.cameraId, 'cameraId');
-      const client = await UserModel.exists(clientFilter(req, clientId));
+      const client = await UserModel.exists({
+  ...clientFilter(req, clientId),
+  status: 'ACTIVE',
+});
       if (!client) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Client not found');
       const organizationId = req.authUser!.organizationId;
       if (!organizationId)
@@ -252,24 +297,67 @@ export const createAdminRouter = (
       return sendSuccess(res, 200, { assignment: item });
     }),
   );
+
   router.delete(
     '/clients/:clientId/cameras/:cameraId',
     asyncHandler(async (req, res) => {
+      const organizationId = req.authUser!.organizationId;
+
+      if (!organizationId) {
+        throw new ApiError(
+          403,
+          'ORGANIZATION_REQUIRED',
+          'Organization context is required',
+        );
+      }
+
+      const clientId = objectId(
+        routeParam(req, 'clientId'),
+        'clientId',
+      );
+
+      const cameraId = objectId(
+        routeParam(req, 'cameraId'),
+        'cameraId',
+      );
+
       const item = await CameraAssignmentModel.findOneAndDelete({
-        organizationId: req.authUser!.organizationId,
-        clientId: objectId(routeParam(req, 'clientId'), 'clientId'),
-        cameraId: objectId(routeParam(req, 'cameraId'), 'cameraId'),
+        organizationId,
+        clientId,
+        cameraId,
       });
-      if (!item) throw new ApiError(404, 'ASSIGNMENT_NOT_FOUND', 'Camera assignment not found');
+
+      if (!item) {
+        throw new ApiError(
+          404,
+          'ASSIGNMENT_NOT_FOUND',
+          'Camera assignment not found',
+        );
+      }
+
+      await auth.revokeCameraStreams(
+        clientId,
+        cameraId,
+        organizationId,
+      );
+
       await audit.record({
         actorId: req.authUser!._id,
         action: 'CAMERA_ASSIGNMENT_REMOVED',
         targetType: 'CameraAssignment',
         targetId: item.id,
-        organizationId: req.authUser!.organizationId,
+        organizationId,
+        metadata: {
+          clientId: clientId.toString(),
+          cameraId: cameraId.toString(),
+        },
       });
-      return sendSuccess(res, 200, { message: 'Assignment removed' });
+
+      return sendSuccess(res, 200, {
+        message: 'Assignment removed',
+      });
     }),
   );
+
   return router;
 };

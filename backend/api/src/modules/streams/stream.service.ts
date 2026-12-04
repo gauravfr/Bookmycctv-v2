@@ -109,23 +109,72 @@ export class StreamService {
       ...(device.gatewayId ? { gatewayId: device.gatewayId } : {}),
     });
     try {
-      const health = await this.media.provision(mediaPath, uri.toString());
-      session.status = 'READY';
-      await session.save();
+const health = await this.media.provision(
+  mediaPath,
+  uri.toString(),
+);
+
+await this.access.require(
+  user,
+  cameraId,
+  'camera:view',
+);
+
+const readySession = await StreamSessionModel.findOneAndUpdate(
+  {
+    _id: session._id,
+    status: 'PROVISIONING',
+    revokedAt: { $exists: false },
+    expiresAt: { $gt: new Date() },
+  },
+  {
+    $set: { status: 'READY' },
+  },
+  {
+    new: true,
+    runValidators: true,
+  },
+);
+
+if (!readySession) {
+  throw new ApiError(
+    403,
+    'STREAM_SESSION_INACTIVE',
+    'Stream session is no longer authorized',
+  );
+}
+
       await camera.updateOne({
         status: 'ONLINE',
         mediaStatus: 'ONLINE',
         lastSuccessfulVideoAt: new Date(),
         $unset: { lastMediaErrorCategory: 1 },
       });
-      return { session, token, health };
+      return { session: readySession, token, health };
     } catch (error) {
-      session.status = 'FAILED';
-      session.diagnosticCode = error instanceof ApiError ? error.code : 'MEDIA_GATEWAY_UNAVAILABLE';
-      await session.save();
+
+const diagnosticCode =
+  error instanceof ApiError
+    ? error.code
+    : 'MEDIA_GATEWAY_UNAVAILABLE';
+
+await StreamSessionModel.updateOne(
+  {
+    _id: session._id,
+    status: 'PROVISIONING',
+    revokedAt: { $exists: false },
+  },
+  {
+    $set: {
+      status: 'FAILED',
+      diagnosticCode,
+    },
+  },
+);
+
       await camera.updateOne({
         mediaStatus: 'OFFLINE',
-        lastMediaErrorCategory: session.diagnosticCode,
+        lastMediaErrorCategory: diagnosticCode,
       });
       throw error;
     }
@@ -164,17 +213,62 @@ export class StreamService {
     }
     return s;
   }
-  public async refresh(user: UserDocument, id: string) {
-    const old = await this.get(user, id);
-    if (old.status !== 'READY')
-      throw new ApiError(409, 'STREAM_SESSION_INACTIVE', 'Stream session is not active');
-    const token = randomBytes(32).toString('base64url');
-    old.tokenHash = digest(token);
-    old.expiresAt = new Date(Date.now() + this.config.STREAM_SESSION_TTL_SECONDS * 1000);
-    old.lastActivityAt = new Date();
-    await old.save();
-    return { session: old, token };
+
+public async refresh(user: UserDocument, id: string) {
+  const old = await this.get(user, id);
+
+  if (old.status !== 'READY' || old.revokedAt) {
+    throw new ApiError(
+      409,
+      'STREAM_SESSION_INACTIVE',
+      'Stream session is not active',
+    );
   }
+
+  const token = randomBytes(32).toString('base64url');
+  const now = new Date();
+
+  const session = await StreamSessionModel.findOneAndUpdate(
+    {
+      _id: old._id,
+      userId: user._id,
+      organizationId: user.organizationId!,
+      status: 'READY',
+      revokedAt: { $exists: false },
+      expiresAt: { $gt: now },
+    },
+    {
+      $set: {
+        tokenHash: digest(token),
+        expiresAt: new Date(
+          now.getTime() +
+            this.config.STREAM_SESSION_TTL_SECONDS * 1000,
+        ),
+        lastActivityAt: now,
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+    },
+  );
+
+  if (!session) {
+    throw new ApiError(
+      409,
+      'STREAM_SESSION_INACTIVE',
+      'Stream session is no longer active',
+    );
+  }
+
+  await this.access.require(
+    user,
+    session.cameraId,
+    'camera:view',
+  );
+
+  return { session, token };
+}
   public async revoke(user: UserDocument, id: string) {
     const s = await this.get(user, id);
     s.status = 'REVOKED';

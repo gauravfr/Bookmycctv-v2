@@ -231,34 +231,58 @@ describe('device integration security and connectors', () => {
       ]),
     ).resolves.toBeUndefined();
   });
-  it('performs bounded RTSP metadata negotiation without claiming media reception', async () => {
-    const server = createServer((socket) =>
-      socket.once('data', () =>
-        socket.end(
-          'RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Type: application/sdp\r\n\r\nv=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n',
-        ),
-      ),
-    );
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('No server address');
-    try {
-      const result = await new RtspProbeService().probe({
-        host: '127.0.0.1',
-        port: address.port,
-        path: '/stream',
-        username: 'u',
-        password: 'p',
-        timeoutMs: 1000,
-      });
-      expect(result).toMatchObject({ reachable: true, authenticated: true, descriptionAvailable: true });
-      expect(result.streamAvailable).toBe(false);
-      expect(result.udpSetupAccepted).toBe(false);
-      expect(result.codecs).toContain('H264');
-    } finally {
-      server.close();
-    }
-  });
+  
+it('performs bounded RTSP metadata negotiation without claiming media reception', async () => {
+  const sdp =
+    'v=0\r\n' +
+    'm=video 0 RTP/AVP 96\r\n' +
+    'a=rtpmap:96 H264/90000\r\n';
+
+  const response =
+    'RTSP/1.0 200 OK\r\n' +
+    'CSeq: 1\r\n' +
+    'Content-Type: application/sdp\r\n' +
+    `Content-Length: ${Buffer.byteLength(sdp, 'utf8')}\r\n` +
+    '\r\n' +
+    sdp;
+
+  const server = createServer((socket) =>
+    socket.once('data', () => socket.end(response)),
+  );
+
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', resolve),
+  );
+
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('No server address');
+  }
+
+  try {
+    const result = await new RtspProbeService().probe({
+      host: '127.0.0.1',
+      port: address.port,
+      path: '/stream',
+      username: 'u',
+      password: 'p',
+      timeoutMs: 1000,
+    });
+
+    expect(result).toMatchObject({
+      reachable: true,
+      authenticated: true,
+      descriptionAvailable: true,
+    });
+
+    expect(result.streamAvailable).toBe(false);
+    expect(result.udpSetupAccepted).toBe(false);
+    expect(result.codecs).toContain('H264');
+  } finally {
+    server.close();
+  }
+});
   it('does not make UDP SETUP a prerequisite for metadata discovery', async () => {
     const server = createServer((socket) =>
       socket.once('data', () => {
